@@ -95,27 +95,38 @@ def main():
     api = f"https://api.telegram.org/bot{os.environ['TELEGRAM_BOT_TOKEN']}"
     os.environ["FIRECRAWL_API_KEY"]  # fail early if missing
     offset, last_used = 0, {}
-    print("Bot is running")
+    me = requests.get(f"{api}/getMe", timeout=30).json()
+    if not me.get("ok"):
+        raise SystemExit(f"Telegram rejected the token: {me.get('description')}")
+    print(f"Bot is running as @{me['result']['username']}", flush=True)
     while True:
         try:
-            updates = requests.get(f"{api}/getUpdates", params={"offset": offset, "timeout": 50},
-                                   timeout=60).json().get("result", [])
+            data = requests.get(f"{api}/getUpdates", params={"offset": offset, "timeout": 50},
+                                timeout=60).json()
+            if not data.get("ok"):
+                print("Telegram error:", data.get("description"), flush=True)
+                time.sleep(5)
+                continue
+            updates = data["result"]
             for u in updates:
                 offset = u["update_id"] + 1
                 msg = u.get("message") or {}
                 if not msg.get("text", "").startswith("/"):
                     continue
                 chat = msg["chat"]["id"]
+                print("command received", flush=True)
                 if time.time() - last_used.get(chat, 0) < 20:  # protect credits
                     reply = "Please wait a few seconds and try again."
                 else:
                     last_used[chat] = time.time()
                     reply = handle(msg["text"])
-                requests.post(f"{api}/sendMessage", timeout=30,
-                              json={"chat_id": chat, "text": reply, "disable_web_page_preview": True})
+                sent = requests.post(f"{api}/sendMessage", timeout=30,
+                                     json={"chat_id": chat, "text": reply,
+                                           "disable_web_page_preview": True}).json()
+                print("reply sent" if sent.get("ok") else f"send failed: {sent.get('description')}", flush=True)
         except Exception as e:
             # Print the type only: the message may contain the bot token.
-            print("error:", type(e).__name__)
+            print("error:", type(e).__name__, flush=True)
             time.sleep(5)
 
 
