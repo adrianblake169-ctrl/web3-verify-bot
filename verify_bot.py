@@ -47,7 +47,7 @@ def load_official():
 def verify(url, project):
     h = host(url)
     if urlparse(url).scheme not in ("http", "https") or "." not in h:
-        return "❌ সঠিক লিংক দিন (https:// সহ)।"
+        return "❌ Please send a valid link (including https://)."
 
     domains = load_official().get(project.lower(), [])
     is_official = any(matches(h, d) for d in domains)
@@ -64,23 +64,23 @@ def verify(url, project):
     mentions_secret = bool(page and SECRET_WORDS.search(page))
 
     if is_official:
-        verdict = "✅ ডোমেইনটি আপনার সেভ করা অফিসিয়াল তালিকার সাথে মেলে।"
+        verdict = "✅ This domain matches the saved official list."
     elif h in SHARED:
-        verdict = "❓ যাচাই হয়নি: এটা শেয়ার্ড প্ল্যাটফর্ম, ডোমেইন দেখে মালিক বোঝা যায় না।"
+        verdict = "❓ Unverified: this is a shared platform, so the domain does not show who owns the page."
     elif any(lookalike(h, d) for d in domains):
-        verdict = "🚨 সন্দেহজনক: ডোমেইনটি অফিসিয়াল ডোমেইনের মতো দেখতে, কিন্তু আলাদা।"
+        verdict = "🚨 Suspicious: this domain looks like the official one, but it is different."
     else:
-        verdict = "❓ যাচাই হয়নি: অফিসিয়াল কিনা নিশ্চিত করা যায়নি।"
+        verdict = "❓ Unverified: could not confirm that this is official."
 
-    lines = [verdict, f"ডোমেইন: {h}"]
+    lines = [verdict, f"Domain: {h}"]
     if page is None:
-        lines.append("⚠️ পেজটি পড়া যায়নি।")
+        lines.append("⚠️ The page could not be read.")
     if mentions_secret:
-        lines.append("⚠️ পেজে seed phrase / private key-এর উল্লেখ আছে। এগুলো কখনো কাউকে দেবেন না।")
+        lines.append("⚠️ The page mentions a seed phrase or private key. Never share these with anyone.")
     if results:
-        lines.append("\nসার্চে যা পাওয়া গেছে (এটা প্রমাণ নয়, নিজে যাচাই করুন):")
+        lines.append("\nSearch results (not proof, please check them yourself):")
         lines += [f"• {x.get('url')}" for x in results[:5]]
-    lines.append("\nকোনো ফলাফলই ১০০% নিরাপত্তার গ্যারান্টি নয়।")
+    lines.append("\nNo result guarantees that a link is 100% safe.")
     return "\n".join(lines)
 
 
@@ -88,14 +88,14 @@ def handle(text):
     parts = text.split(maxsplit=2)
     if len(parts) == 3 and parts[0].split("@")[0] == "/verify":
         return verify(parts[1], parts[2].strip())
-    return "ব্যবহার: /verify <link> <project name>\nউদাহরণ: /verify https://firecrawl.dev firecrawl"
+    return "Usage: /verify <link> <project name>\nExample: /verify https://firecrawl.dev firecrawl"
 
 
 def main():
     api = f"https://api.telegram.org/bot{os.environ['TELEGRAM_BOT_TOKEN']}"
     os.environ["FIRECRAWL_API_KEY"]  # fail early if missing
     offset, last_used = 0, {}
-    print("Bot চালু হয়েছে")
+    print("Bot is running")
     while True:
         try:
             updates = requests.get(f"{api}/getUpdates", params={"offset": offset, "timeout": 50},
@@ -107,7 +107,7 @@ def main():
                     continue
                 chat = msg["chat"]["id"]
                 if time.time() - last_used.get(chat, 0) < 20:  # protect credits
-                    reply = "একটু অপেক্ষা করে আবার চেষ্টা করুন।"
+                    reply = "Please wait a few seconds and try again."
                 else:
                     last_used[chat] = time.time()
                     reply = handle(msg["text"])
