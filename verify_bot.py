@@ -1,7 +1,7 @@
 """Web3 Verify Bot: Telegram bot that checks a link using Firecrawl.
 Usage in Telegram:  send a link (optionally followed by the project name)
 """
-import json, os, re, time
+import html, json, os, re, time
 from concurrent.futures import ThreadPoolExecutor
 from difflib import SequenceMatcher
 from pathlib import Path
@@ -29,7 +29,8 @@ def matches(h, domain):
 def lookalike(h, domain):
     brand = domain.split(".")[0]
     labels = re.split(r"[.\-]", h)
-    if len(brand) >= 5 and any(brand in label for label in labels):
+    # Short brands (4 letters) must be a whole word; longer ones may be part of a word.
+    if (len(brand) >= 4 and brand in labels) or (len(brand) >= 5 and any(brand in x for x in labels)):
         return True
     return SequenceMatcher(None, h, domain).ratio() >= 0.8
 
@@ -116,8 +117,8 @@ def research(url, project):
     formats = ["markdown", {"type": "json", "schema": DETAILS,
                             "prompt": "Only facts written on this page. Leave a field empty if not stated."}]
     with ThreadPoolExecutor(max_workers=2) as pool:
-        scrape = pool.submit(firecrawl, "scrape", {"url": url, "formats": formats, "timeout": 40000})
-        search = pool.submit(firecrawl, "search", {"query": f"{project} official website announcement", "limit": 5})
+        scrape = pool.submit(firecrawl, "scrape", {"url": url, "formats": formats, "waitFor": 3000, "timeout": 40000})
+        search = pool.submit(firecrawl, "search", {"query": f'"{host(url)}"', "limit": 5})
     try:
         data = scrape.result()
         page, details = data.get("markdown", ""), data.get("json") or {}
@@ -128,26 +129,61 @@ def research(url, project):
     except (requests.RequestException, KeyError, ValueError):
         results = []
 
-    lines = ["🔎 Research report"]
+    lines = []
     if page is None:
         lines.append("⚠️ The page could not be read.")
     else:
-        lines.append("\nWhat the page says (claims, not verified):")
-        for key, label in LABELS:
-            lines.append(f"• {label}: {str(details.get(key) or 'Not stated')[:300]}")
+        found = [(label, str(details[key])[:300]) for key, label in LABELS if details.get(key)]
+        lines.append("📄 <b>What the page says</b> <i>(claims, not verified)</i>")
+        lines += [f"• <b>{label}:</b> {esc(value)}" for label, value in found]
+        if not found:
+            lines.append("• No clear details found on this page.")
+        if len(page) < 300:
+            lines.append("⚠️ Very little text could be read, so details may be missing.")
         if SECRET_WORDS.search(page):
-            lines.append("\n⚠️ The page mentions a seed phrase or private key. Never share these with anyone.")
-    if results:
-        lines.append("\nSearch results (not proof, please check them yourself):")
-        lines += [f"• {x.get('url')}" for x in results[:5]]
-    lines.append("\nNo result guarantees that a link is 100% safe.")
-    return "\n".join(lines)
+            lines.append("\n🔐 <b>This page mentions a seed phrase or private key. Never share these.</b>")
+    lines.append("\n🌐 <b>Search results for this domain</b> <i>(not proof)</i>")
+    links = [str(x.get("url", "")) for x in results[:3]]
+    lines += [f"• {esc(u[:200])}" for u in links] or ["• Nothing found."]
+    return "\n".join(lines), page is not None
 
 
-def send(api, chat, text):
-    sent = requests.post(f"{api}/sendMessage", timeout=30,
-                         json={"chat_id": chat, "text": text, "disable_web_page_preview": True}).json()
-    print("reply sent" if sent.get("ok") else f"send failed: {sent.get('description')}", flush=True)
+def esc(value):
+    return html.escape(str(value), quote=False)
+
+
+def card(verdict_text, body):
+    """Build the final message. verdict_text comes from quick_verdict()."""
+    first, *rest = verdict_text.split("\n")
+    icon, _, reason = first.partition(" ")
+    title = {"✅": "MATCH", "🚨": "SUSPICIOUS", "❓": "UNVERIFIED"}.get(icon, "RESULT")
+    reason = reason.split(": ", 1)[1] if reason.startswith(("Unverified:", "Suspicious:")) else reason
+    info = "\n".join(esc(line) for line in rest)
+    return (f"{icon} <b>{title}</b>\n{esc(reason[:1].upper() + reason[1:])}\n\n{info}\n"
+            f"━━━━━━━━━━━━━━\n{body}\n━━━━━━━━━━━━━━\n"
+            "<i>No check can guarantee that a link is 100% safe.</i>")
+
+
+WELCOME = ("🛡️ <b>Web3 Verify Bot</b>\n"
+           "Check a Web3 link before you connect your wallet.\n\n"
+           "<b>How to use</b>\nSend a link and the project name:\n<code>aave.com aave</code>\n\n"
+           "✅ matches the official website\n🚨 looks like a fake copy\n❓ cannot confirm, be careful\n\n"
+           "Tap a button below to try it.\n<i>Powered by Firecrawl</i>")
+KEYBOARD = {"keyboard": [["firecrawl.dev firecrawl", "aave.com aave"],
+                         ["firecrawl-airdrop.example firecrawl", "/help"]], "resize_keyboard": True}
+
+
+def telegram(api, method, **body):
+    data = requests.post(f"{api}/{method}", json=body, timeout=30).json()
+    if not data.get("ok"):
+        print(f"{method} failed: {data.get('description')}", flush=True)
+    return data
+
+
+def send(api, chat, text, markup=None):
+    extra = {"reply_markup": markup} if markup else {}
+    return telegram(api, "sendMessage", chat_id=chat, text=text, parse_mode="HTML",
+                    disable_web_page_preview=True, **extra)
 
 
 def guess_project(url):
@@ -190,30 +226,36 @@ def report(chat, request):
         return saved[1]
     used = [t for t in RECENT.get(chat, []) if time.time() - t < 3600]
     if len(used) >= HOURLY_LIMIT:
-        return "Hourly check limit reached. Please try again later."
+        return "⏱️ Hourly research limit reached. Please try again later."
     RECENT[chat] = used + [time.time()]
-    text = research(*request)
-    if "could not be read" not in text:
-        REPORTS[request] = (time.time(), text)
-    return text
+    body, complete = research(*request)
+    if complete:
+        REPORTS[request] = (time.time(), body)
+    return body
 
 
 def answer(api, chat, text):
     try:
         request = parse(text)
         if not request:
-            send(api, chat, "Web3 Verify Bot v2\nSend me any link. Example:\nfirecrawl.dev\n\nAdding the project name helps: firecrawl.dev firecrawl")
+            send(api, chat, WELCOME, KEYBOARD)
             return
         url, project = request
         request = (url, project or guess_project(url))
-        first = quick_verdict(*request)
-        if first.startswith("❌"):
-            send(api, chat, first)
+        verdict = quick_verdict(*request)
+        if verdict.startswith("❌"):
+            send(api, chat, esc(verdict))
             return
-        send(api, chat, first + "\n\n⏳ Researching, please wait...")
+        # Show the verdict at once, then update the same message with the research.
+        first = send(api, chat, card(verdict, "⏳ Reading the page and searching..."))
         started = time.time()
-        send(api, chat, report(chat, request))
-        print(f"research took {time.time() - started:.1f}s", flush=True)
+        final = card(verdict, report(chat, request))
+        message_id = first.get("result", {}).get("message_id")
+        edited = message_id and telegram(api, "editMessageText", chat_id=chat, message_id=message_id,
+                                         text=final, parse_mode="HTML", disable_web_page_preview=True)
+        if not (edited and edited.get("ok")):
+            send(api, chat, final)
+        print(f"reply sent, research took {time.time() - started:.1f}s", flush=True)
     except Exception as e:
         # Print the type only: the message may contain the bot token.
         print("error:", type(e).__name__, flush=True)
