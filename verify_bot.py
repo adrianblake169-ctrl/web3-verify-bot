@@ -168,9 +168,8 @@ WELCOME = ("🛡️ <b>Web3 Verify Bot</b>\n"
            "Check a Web3 link before you connect your wallet.\n\n"
            "<b>How to use</b>\nSend a link and the project name:\n<code>aave.com aave</code>\n\n"
            "✅ matches the official website\n🚨 looks like a fake copy\n❓ cannot confirm, be careful\n\n"
-           "Tap a button below to try it.\n<i>Powered by Firecrawl</i>")
-KEYBOARD = {"keyboard": [["firecrawl.dev firecrawl", "aave.com aave"],
-                         ["firecrawl-airdrop.example firecrawl", "/help"]], "resize_keyboard": True}
+           "<i>Powered by Firecrawl</i>")
+KEYBOARD = {"remove_keyboard": True}  # also clears buttons sent by an earlier version
 
 
 def telegram(api, method, **body):
