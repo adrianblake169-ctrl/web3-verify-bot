@@ -133,19 +133,23 @@ def research(url, project):
     if page is None:
         lines.append("⚠️ The page could not be read.")
     else:
-        found = [(label, str(details[key])[:300]) for key, label in LABELS if details.get(key)]
+        found = [(label, shorten(details.get(key) or "Not stated")) for key, label in LABELS]
         lines.append("📄 <b>What the page says</b> <i>(claims, not verified)</i>")
         lines += [f"• <b>{label}:</b> {esc(value)}" for label, value in found]
-        if not found:
-            lines.append("• No clear details found on this page.")
         if len(page) < 300:
             lines.append("⚠️ Very little text could be read, so details may be missing.")
         if SECRET_WORDS.search(page):
             lines.append("\n🔐 <b>This page mentions a seed phrase or private key. Never share these.</b>")
     lines.append("\n🌐 <b>Search results for this domain</b> <i>(not proof)</i>")
-    links = [str(x.get("url", "")) for x in results[:3]]
+    links = [str(x.get("url", "")) for x in results[:5]]
     lines += [f"• {esc(u[:200])}" for u in links] or ["• Nothing found."]
     return "\n".join(lines), page is not None
+
+
+def shorten(value, limit=400):
+    """Cut long text at a word boundary."""
+    value = str(value)
+    return value if len(value) <= limit else value[:limit].rsplit(" ", 1)[0] + "…"
 
 
 def esc(value):
