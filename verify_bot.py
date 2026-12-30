@@ -166,7 +166,7 @@ def card(verdict_text, body):
 
 WELCOME = ("🛡️ <b>Web3 Verify Bot</b>\n"
            "Check a Web3 link before you connect your wallet.\n\n"
-           "<b>How to use</b>\nSend a link and the project name:\n<code>aave.com aave</code>\n\n"
+           "<b>How to use</b>\nSend a link and the project name:\n<code>https://firecrawl.dev firecrawl</code>\n\n"
            "✅ matches the official website\n🚨 looks like a fake copy\n❓ cannot confirm, be careful\n\n"
            "<i>Powered by Firecrawl</i>")
 KEYBOARD = {"remove_keyboard": True}  # also clears buttons sent by an earlier version
